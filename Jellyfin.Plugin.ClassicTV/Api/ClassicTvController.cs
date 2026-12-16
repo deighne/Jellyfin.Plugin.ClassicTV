@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Jellyfin.Plugin.ClassicTV.Guide;
 using Jellyfin.Plugin.ClassicTV.Schedule;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
@@ -82,6 +83,7 @@ public sealed class ClassicTvController : ControllerBase
     private readonly ISessionSource? _sessions;
     private readonly string _guideCacheDir;
     private readonly ILibraryManager? _libraryManager;
+    private readonly GuideRenderWorker? _guideWorker;
 
     public ClassicTvController(
         ScheduleCache cache,
@@ -89,7 +91,8 @@ public sealed class ClassicTvController : ControllerBase
         ILogger<ClassicTvController> logger,
         ISessionSource? sessions = null,
         string? guideCacheDir = null,
-        ILibraryManager? libraryManager = null)
+        ILibraryManager? libraryManager = null,
+        GuideRenderWorker? guideWorker = null)
     {
         _cache = cache;
         _durationCache = durationCache;
@@ -97,6 +100,7 @@ public sealed class ClassicTvController : ControllerBase
         _sessions = sessions;
         _guideCacheDir = guideCacheDir ?? GuideResolver.DefaultCacheDirectory;
         _libraryManager = libraryManager;
+        _guideWorker = guideWorker;
     }
 
     /// <summary>
@@ -195,22 +199,10 @@ public sealed class ClassicTvController : ControllerBase
         var schedulable = ScheduleEngine.PruneMissingEpisodes(channel, durations);
         schedulable = ScheduleEngine.PruneByRating(schedulable, ratings);
 
-        // Try cache first.
-        var current = _cache.Get(channelId, now);
-        if (current is null)
-        {
-            _logger.LogWarning("ClassicTV: cache miss for channel {ChannelId} at t={T}", channelId, now);
-            current = ScheduleEngine.ComputeSchedule(schedulable, now, durations);
-        }
-        else if (current.Duration > 0 && current.StartOffset >= current.Duration)
-        {
-            // Cached slot was built with fallback durations; real duration is shorter.
-            // Recompute with real durations from DurationCache.
-            _logger.LogWarning(
-                "ClassicTV: cached slot offset {Offset:.1f}s >= duration {Duration:.1f}s for {ItemId} — recomputing",
-                current.StartOffset, current.Duration, current.JellyfinId);
-            current = ScheduleEngine.ComputeSchedule(schedulable, now, durations);
-        }
+        // Compute directly at exact `now` (1-second precision) so clients tuning or
+        // rolling over near an episode boundary never get a stale 60s-bucket offset
+        // and loop on the final few seconds.
+        var current = ScheduleEngine.ComputeSchedule(schedulable, now, durations);
 
         if (current.IsOffline)
         {
@@ -325,6 +317,36 @@ public sealed class ClassicTvController : ControllerBase
             return NotFound($"Guide chunk '{chunkId}' not available");
 
         return PhysicalFile(filePath, "video/mp4", enableRangeProcessing: true);
+    }
+
+    /// <summary>
+    /// Returns live TV Guide renderer status and forward buffer metrics.
+    /// </summary>
+    [HttpGet("guide/status")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(GuideStatusDto), 200)]
+    public ActionResult<GuideStatusDto> GetGuideStatus()
+    {
+        if (_guideWorker is not null)
+            return Ok(_guideWorker.GetStatus());
+
+        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var cache = GuideResolver.InspectCache(now, _guideCacheDir);
+        return Ok(new GuideStatusDto(
+            CacheDir: _guideCacheDir,
+            CurrentChunkId: cache.CurrentChunkId,
+            ActiveChunkReady: cache.ActiveChunkReady,
+            IsFallback: cache.IsFallback,
+            FallbackAgeSeconds: cache.FallbackAgeSeconds,
+            RenderingInProgress: false,
+            RenderingChunkId: null,
+            ChunksTotal: cache.ChunksTotal,
+            ForwardChunks: cache.ForwardChunks,
+            TargetChunks: GuideRenderWorker.TargetForwardChunks,
+            ForwardHours: Math.Round(cache.ForwardChunks * 0.25, 2),
+            TotalSizeMb: Math.Round(cache.TotalBytes / (1024.0 * 1024.0), 1),
+            LastRenderSeconds: null,
+            LastError: null));
     }
 
     private string ResolveEpisodeTitle(string jellyfinItemId)

@@ -15,6 +15,16 @@ public sealed record GuideResolution(
     public static GuideResolution Offline { get; } = new(false);
 }
 
+/// <summary>Snapshot of guide chunks on disk relative to the current wall-clock window.</summary>
+public sealed record GuideCacheInspection(
+    string CurrentChunkId,
+    bool ActiveChunkReady,
+    bool IsFallback,
+    long FallbackAgeSeconds,
+    int ChunksTotal,
+    int ForwardChunks,
+    long TotalBytes);
+
 /// <summary>
 /// Resolves 15-minute pre-rendered video chunks for the TV Guide channel.
 /// Decoupled from Jellyfin host types so chunk boundary math, fallback selection,
@@ -130,6 +140,59 @@ public static partial class GuideResolver
 
         string fallbackPath = Path.Combine(cacheDirectory, $"{newestId}.mp4");
         return File.Exists(fallbackPath) ? fallbackPath : null;
+    }
+
+    /// <summary>Inspects the guide cache directory and summarizes buffer readiness and staleness.</summary>
+    public static GuideCacheInspection InspectCache(long nowUnix, string cacheDirectory, int targetForwardChunks = 16)
+    {
+        if (nowUnix < 0)
+            nowUnix = 0;
+
+        long currentStart = (nowUnix / ChunkDurationSeconds) * ChunkDurationSeconds;
+        string currentId = $"guide-{currentStart}";
+
+        if (string.IsNullOrWhiteSpace(cacheDirectory) || !Directory.Exists(cacheDirectory))
+        {
+            return new GuideCacheInspection(currentId, false, false, 0, 0, 0, 0);
+        }
+
+        int total = 0;
+        long totalBytes = 0;
+        var chunkTimestamps = new HashSet<long>();
+        long newestTs = -1;
+
+        foreach (string filePath in Directory.EnumerateFiles(cacheDirectory, "guide-*.mp4"))
+        {
+            string fileName = Path.GetFileName(filePath);
+            var match = ChunkFileNamePattern().Match(fileName);
+            if (!match.Success)
+                continue;
+
+            total++;
+            try { totalBytes += new FileInfo(filePath).Length; } catch { }
+
+            if (long.TryParse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out long ts))
+            {
+                chunkTimestamps.Add(ts);
+                if (ts > newestTs)
+                    newestTs = ts;
+            }
+        }
+
+        bool activeReady = chunkTimestamps.Contains(currentStart);
+        int forward = 0;
+        for (int i = 0; i < targetForwardChunks; i++)
+        {
+            if (chunkTimestamps.Contains(currentStart + (i * ChunkDurationSeconds)))
+                forward++;
+            else
+                break;
+        }
+
+        bool isFallback = !activeReady && newestTs >= 0;
+        long fallbackAge = isFallback ? Math.Max(0, currentStart - newestTs) : 0;
+
+        return new GuideCacheInspection(currentId, activeReady, isFallback, fallbackAge, total, forward, totalBytes);
     }
 
     private static string? FindNewestChunkId(string cacheDirectory)

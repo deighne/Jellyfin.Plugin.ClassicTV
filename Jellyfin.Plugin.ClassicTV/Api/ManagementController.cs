@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Jellyfin.Data.Enums;
+using Jellyfin.Plugin.ClassicTV.Guide;
 using Jellyfin.Plugin.ClassicTV.Schedule;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
@@ -32,17 +33,20 @@ public sealed class ManagementController : ControllerBase
     private readonly ILibraryManager _libraryManager;
     private readonly ITaskManager _taskManager;
     private readonly ILogger<ManagementController> _logger;
+    private readonly GuideRenderWorker? _guideWorker;
 
     public ManagementController(
         ScheduleCacheWorker cacheWorker,
         ILibraryManager libraryManager,
         ITaskManager taskManager,
-        ILogger<ManagementController> logger)
+        ILogger<ManagementController> logger,
+        GuideRenderWorker? guideWorker = null)
     {
         _cacheWorker = cacheWorker;
         _libraryManager = libraryManager;
         _taskManager = taskManager;
         _logger = logger;
+        _guideWorker = guideWorker;
     }
 
     // -------------------------------------------------------------------------
@@ -162,6 +166,7 @@ public sealed class ManagementController : ControllerBase
             return StatusCode(500, "Failed to trigger cache rebuild; configuration change rolled back");
         }
 
+        _guideWorker?.RequestInvalidation("config-updated");
         _logger.LogInformation("ClassicTV ManagementController: channel config saved successfully");
         return NoContent(); // 204
     }

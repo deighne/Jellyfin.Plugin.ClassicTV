@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.ClassicTV.Guide;
 using Jellyfin.Plugin.ClassicTV.Schedule;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
@@ -30,5 +31,11 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         // by concrete type — we need an explicit singleton registration first.
         serviceCollection.AddSingleton<ScheduleCacheWorker>();
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<ScheduleCacheWorker>());
+
+        // Integrated Prevue-style TV Guide renderer.
+        serviceCollection.AddSingleton<GuideFrameRenderer>();
+        serviceCollection.AddSingleton<GuideFfmpegRunner>();
+        serviceCollection.AddSingleton<GuideRenderWorker>();
+        serviceCollection.AddHostedService(sp => sp.GetRequiredService<GuideRenderWorker>());
     }
 }

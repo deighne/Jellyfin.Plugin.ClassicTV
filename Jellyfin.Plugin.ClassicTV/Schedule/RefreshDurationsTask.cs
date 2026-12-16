@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.ClassicTV.Guide;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
@@ -22,6 +23,7 @@ public sealed class RefreshDurationsTask : IScheduledTask
     private readonly ScheduleCacheWorker _cacheWorker;
     private readonly ILogger<RefreshDurationsTask> _logger;
     private readonly ILibraryManager? _libraryManager;
+    private readonly GuideRenderWorker? _guideWorker;
 
     /// <summary>
     /// Production constructor — called by Jellyfin's DI with a live ILibraryManager.
@@ -30,12 +32,14 @@ public sealed class RefreshDurationsTask : IScheduledTask
         DurationCache durationCache,
         ScheduleCacheWorker cacheWorker,
         ILibraryManager libraryManager,
-        ILogger<RefreshDurationsTask> logger)
+        ILogger<RefreshDurationsTask> logger,
+        GuideRenderWorker? guideWorker = null)
     {
         _durationCache = durationCache;
         _cacheWorker = cacheWorker;
         _libraryManager = libraryManager;
         _logger = logger;
+        _guideWorker = guideWorker;
     }
 
     /// <summary>
@@ -166,6 +170,8 @@ public sealed class RefreshDurationsTask : IScheduledTask
                 progress.Report((double)index / total * 100);
             }
 
+            _durationCache.MarkInitialized();
+
             _logger.LogInformation(
                 "ClassicTV RefreshDurationsTask: resolved {Resolved}/{Total} durations",
                 resolved, total);
@@ -179,6 +185,8 @@ public sealed class RefreshDurationsTask : IScheduledTask
                 _logger.LogInformation("ClassicTV RefreshDurationsTask: triggering schedule cache rebuild");
                 await _cacheWorker.TriggerRebuildAsync(cancellationToken).ConfigureAwait(false);
             }
+
+            _guideWorker?.RequestInvalidation("durations-refreshed");
         }
         catch (OperationCanceledException)
         {

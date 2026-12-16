@@ -8,13 +8,15 @@
     <RootNamespace>Jellyfin.Plugin.ClassicTV</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- Suppress CS1591 (missing XML doc) — types are documented at the class level -->
-    <NoWarn>CS1591</NoWarn>
+    <NoWarn>CS1591;NU1902;NU1903</NoWarn>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Configuration\configPage.html" />
     <EmbeddedResource Include="Configuration\classictv.js" />
+    <EmbeddedResource Include="Resources\Arial.ttf" />
+    <EmbeddedResource Include="Resources\Arial-Bold.ttf" />
   </ItemGroup>
 
   <ItemGroup>
@@ -26,6 +28,9 @@
     <PackageReference Include="Jellyfin.Model" Version="12.3.0">
       <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
+    <PackageReference Include="SixLabors.Fonts" Version="2.1.2" />
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
+    <PackageReference Include="SixLabors.ImageSharp.Drawing" Version="2.1.5" />
   </ItemGroup>
 
 </Project>

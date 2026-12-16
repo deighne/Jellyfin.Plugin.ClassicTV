@@ -15,6 +15,13 @@ public sealed class DurationCache
 {
     private readonly ConcurrentDictionary<string, double> _durations = new();
     private readonly ConcurrentDictionary<string, string?> _ratings = new();
+    private volatile bool _isInitialized;
+
+    /// <summary>True once RefreshDurationsTask has completed at least one full library pass.</summary>
+    public bool IsInitialized => _isInitialized;
+
+    /// <summary>Marks the duration cache as having completed an initial full library pass.</summary>
+    internal void MarkInitialized() => _isInitialized = true;
 
     /// <summary>Store the duration in seconds for a Jellyfin item ID.</summary>
     public void Set(string jellyfinId, double durationSeconds)
